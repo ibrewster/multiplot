@@ -35,7 +35,8 @@ ADD_VOLCS=(
     'Amukta',
     'Douglas',
     'Herbert',
-    'Yunaska'
+    'Yunaska',
+    'Tanax̂ Angunax̂'
 )
 
 VOLC_IDS = {}
