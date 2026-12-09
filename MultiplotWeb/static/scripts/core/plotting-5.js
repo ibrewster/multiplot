@@ -73,59 +73,58 @@ export async function genPlot(){
 
     args['_'] = new Date().getTime(); // Add a unique timestamp to the args object
 
-    const plotGenerated=new Promise((resolve,reject)=>{
-        $.getJSON(prefix+'getPlot',args).then(async function(data){
-            Plotly.purge(plotElement)
+    try {
+        const data = await $.getJSON(prefix + 'getPlot', args);
+        Plotly.purge(plotElement);
 
-            placeholder.remove();
+        placeholder.remove();
 
-            isSpatial=false;
-            const plotFunc=await getFunc(plotterRegistry,plotType,'plot_generic_plot');
-            // if plotFunc is undefined (which it should never be with the default option)
-            // then this will "crash". Arguably, that's as good an option as any, as we can't
-            // continue without a valid plot func.
-            let [plotData,layout]=plotFunc.call(plotElement,data);
+        isSpatial = false;
+        const plotFunc = await getFunc(plotterRegistry, plotType, 'plot_generic_plot');
+        // if plotFunc is undefined (which it should never be with the default option)
+        // then this will "crash". Arguably, that's as good an option as any, as we can't
+        // continue without a valid plot func.
+        let [plotData, layout] = plotFunc.call(plotElement, data);
 
-            if(isSpatial){
-                plotDiv.addClass('multiplot-spatial');
-            }
-            else{
-                plotDiv.removeClass('multiplot-spatial');
-            }
+        if (isSpatial) {
+            plotDiv.addClass('multiplot-spatial');
+        }
+        else {
+            plotDiv.removeClass('multiplot-spatial');
+        }
 
-            const config={'responsive':true}
+        const config = { 'responsive': true };
 
-            layout=setLayoutDefaults(layout,showXLabels)
+        layout = setLayoutDefaults(layout, showXLabels);
 
-            Plotly.newPlot(plotElement,plotData,layout,config).then(()=>{
-                attachPlotAction(plotElement, plotType, { args });
-                resolve();
-            });
+        await Plotly.newPlot(plotElement, plotData, layout, config);
+        await attachPlotAction(plotElement, plotType, { args });
 
-            plotElement.removeListener('plotly_relayout',plotRangeChanged)
-            plotElement.on('plotly_relayout',plotRangeChanged);
-        }).fail(function(e){
-            if(e.status==404){
-                Plotly.purge(plotDiv);
-                $(plotDiv).empty();
-                const errorPlaceholder=$('<div class="multiplot-placeholder error">')
-                errorPlaceholder.html(`Unable to show plot for selected volcano/plot type.
+        plotElement.removeListener('plotly_relayout', plotRangeChanged);
+        plotElement.on('plotly_relayout', plotRangeChanged);
+    } catch (e) {
+        if (e?.status == 404) {
+            Plotly.purge(plotElement);
+            $(plotDiv).empty();
+            const errorPlaceholder = $('<div class="multiplot-placeholder error">');
+            errorPlaceholder.html(`Unable to show plot for selected volcano/plot type.
                 <br>No data found for this selection`);
-                $(plotDiv).append(errorPlaceholder)
-                resolve();
-            }
-            else{
-                if(e.status!=0){
+            $(plotDiv).append(errorPlaceholder);
+        }
+        else {
+            if (e && 'status' in e) {
+                if (e.status != 0) {
                     alert(`Error generating plot: ${e.status}, ${e.responseText}`);
                 }
-                reject();
             }
-        }).always(function(){
-            clearDateAxis(true);
-        })
-    })
-
-    return plotGenerated
+            else {
+                alert(`Error generating plot: ${e?.message || e}`);
+            }
+            throw e;
+        }
+    } finally {
+        clearDateAxis(true);
+    }
 }
 
 function plotRangeChanged(eventdata){
