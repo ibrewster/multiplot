@@ -1,3 +1,31 @@
+const selectorRegistry = loadUserModules('selectors');
+
+export async function attachPlotSelector(plotDiv, plotType, addArgs) {
+    // remove any existing custom selectors
+    plotDiv.parent().find('.multiplot-customSelector').remove();
+
+    // add any custom components needed.
+    // Custom component function is either a function with the same
+    // name as the plot/python function for single-label/selector situations,
+    // or a class for category, with static functions for each label
+    const custFunc = await getFunc(selectorRegistry, plotType);
+
+    // if neither are found, do nothing. Otherwise, run the code and add the HTML block
+    if (!custFunc) {
+        return;
+    }
+
+    const content = await custFunc.call(plotDiv, addArgs);
+
+    if (content) {
+        const selector = $('<div class="multiplot-customSelector">');
+        selector.append(content);
+        $(plotDiv).parent().find('.multiplot-selectRight').prepend(selector);
+
+        content.onAttached?.();
+    }
+}
+
 export function closeTypeSelector(button){
     $(button).closest('.multiplot-typeSelector').hide();
     const select=$(button).closest('.multiplot-typeSelectWrapper').find('.multiplot-plotSelect');

@@ -1,5 +1,4 @@
 const plotterRegistry = loadUserModules('plotters'); //this returns a promise. Use as such.
-const selectorRegistryPromise = loadUserModules('selectors');
 
 export function plotSelectSelected(event, ui){
     const item=ui.item;
@@ -55,39 +54,18 @@ export async function genPlot(){
     }
 
     //set up selector (if any)
-    //remove any existing custom selectors
-    plotDiv.parent().find('.multiplot-customSelector').remove();
-    // add any custom components needed.
-    // Custom component function is either a function with the same
-    // name as the plot/python function for single-label/selector situations,
-    // or a class for category, with static functions for each label
-    const custFunc=await getFunc(selectorRegistryPromise,plotType);
-
-    //if neither are found, do nothing. Otherwise, run the code and add the HTML block
-    if(custFunc){
-        let content;
-        try{
-            content=await custFunc.call(plotDiv, args.addArgs);
-        } catch(error){
-            if (placeholder.length>0){
-                placeholder.addClass('error');
-            } else {
-                placeholder=$('<div class="multiplot-placeholder error">');
-                plotDiv.empty().append(placeholder);
-            }
-            placeholder.text(error.message || error);
-            plotDiv.parent().find('.mp-typeStringSuffix').empty();
-            return;
+    try{
+        await attachPlotSelector(plotDiv, plotType, args.addArgs);
+    } catch(error){
+        if (placeholder.length>0){
+            placeholder.addClass('error');
+        } else {
+            placeholder=$('<div class="multiplot-placeholder error">');
+            plotDiv.empty().append(placeholder);
         }
-
-        if(content){
-            const selector=$('<div class="multiplot-customSelector">')
-            selector.append(content);
-            $(plotDiv).parent().find('.multiplot-selectRight').prepend(selector);
-
-            content.onAttached?.();
-        }
-
+        placeholder.text(error.message || error);
+        plotDiv.parent().find('.mp-typeStringSuffix').empty();
+        return;
     }
 
     //call getPlotArgs again now that the selector is guaranteed to exist.
