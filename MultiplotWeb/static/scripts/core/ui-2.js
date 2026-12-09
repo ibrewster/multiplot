@@ -217,7 +217,8 @@ export function openPopup({ title = '', loadingText = 'Loading...', onClose } = 
     header.append(titleEl, closeBtn);
 
     const body = $('<div>', { class: 'mp-popup-body' });
-    dialog.append(header, body);
+    const footer = $('<div>', { class: 'mp-popup-footer' }).hide();
+    dialog.append(header, body, footer);
     overlay.append(dialog);
 
     let closed = false;
@@ -244,7 +245,17 @@ export function openPopup({ title = '', loadingText = 'Loading...', onClose } = 
         titleEl.text(newTitle);
     }
 
+    function setFooter(content) {
+        footer.empty();
+        if (content) {
+            footer.append(content).show();
+        } else {
+            footer.hide();
+        }
+    }
+
     function setLoading(text = 'Loading...') {
+        setFooter(null);
         const loadingWrap = $('<div>', { class: 'mp-popup-loading' });
         loadingWrap.append($('<div>', { class: 'mp-popup-spinner' }));
         if (text) {
@@ -258,6 +269,7 @@ export function openPopup({ title = '', loadingText = 'Loading...', onClose } = 
     }
 
     function setError(message) {
+        setFooter(null);
         const errorEl = $('<div>', { class: 'mp-popup-error', text: message });
         body.empty().append(errorEl);
     }
@@ -277,6 +289,7 @@ export function openPopup({ title = '', loadingText = 'Loading...', onClose } = 
         setTitle,
         setLoading,
         setContent,
+        setFooter,
         setError,
         close,
         isClosed: () => closed,

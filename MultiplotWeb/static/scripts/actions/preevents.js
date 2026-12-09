@@ -29,6 +29,7 @@ export class RemoteSensing {
 
         const controller = new AbortController();
         let objectUrl = null;
+        let copyResetTimer = null;
 
         const titleParts = [volcano];
         if (device) {
@@ -41,6 +42,10 @@ export class RemoteSensing {
             loadingText: 'Fetching HotLINK image...',
             onClose: () => {
                 controller.abort();
+                if (copyResetTimer) {
+                    clearTimeout(copyResetTimer);
+                    copyResetTimer = null;
+                }
                 if (objectUrl) {
                     URL.revokeObjectURL(objectUrl);
                     objectUrl = null;
@@ -79,6 +84,50 @@ export class RemoteSensing {
                 class: 'mp-popup-image',
             });
             popup.setContent(img);
+
+            const uploadId = response.headers.get('X-Preevents-Upload-Id');
+            const relativeDirectUrl = uploadId
+                ? `${prefix}preeventsUpload/${encodeURIComponent(uploadId)}`
+                : `${prefix}hotlinkImage?${params.toString()}`;
+            const directUrl = new URL(relativeDirectUrl, window.location.href).href;
+
+            const contentType = (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+            const extMap = {
+                'image/png': 'png',
+                'image/jpeg': 'jpg',
+                'image/webp': 'webp',
+                'image/gif': 'gif',
+            };
+            const ext = extMap[contentType] || 'png';
+            const safeTimestamp = String(timestamp).replace(/:/g, '-').replace(/[^a-zA-Z0-9._-]/g, '_');
+            const filename = `${['HotLINK', volcano, device, safeTimestamp].filter(Boolean).join('_').replace(/\s+/g, '_')}.${ext}`;
+
+            const copyBtn = $('<button>', {
+                type: 'button',
+                class: 'mp-popup-btn',
+                text: 'Copy Link',
+                title: directUrl,
+            });
+            copyBtn.on('click', async () => {
+                const copied = await copyToClipboard(directUrl);
+                copyBtn.text(copied ? 'Copied!' : 'Copy failed');
+                if (copyResetTimer) {
+                    clearTimeout(copyResetTimer);
+                }
+                copyResetTimer = setTimeout(() => {
+                    copyBtn.text('Copy Link');
+                    copyResetTimer = null;
+                }, 1800);
+            });
+
+            const downloadLink = $('<a>', {
+                class: 'mp-popup-btn mp-popup-btn-primary',
+                href: objectUrl,
+                download: filename,
+                text: 'Download',
+            });
+
+            popup.setFooter([copyBtn, downloadLink]);
         } catch (err) {
             if (err.name === 'AbortError' || popup.isClosed()) {
                 return;
@@ -88,3 +137,31 @@ export class RemoteSensing {
         }
     }
 }
+
+async function copyToClipboard(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+        try {
+            await navigator.clipboard.writeText(text);
+            return true;
+        } catch {
+            // Fall through to legacy textarea fallback
+        }
+    }
+
+    const tempInput = document.createElement('textarea');
+    tempInput.value = text;
+    tempInput.setAttribute('readonly', '');
+    tempInput.style.position = 'fixed';
+    tempInput.style.opacity = '0';
+    document.body.appendChild(tempInput);
+    tempInput.select();
+    let ok = false;
+    try {
+        ok = document.execCommand('copy');
+    } catch {
+        ok = false;
+    }
+    tempInput.remove();
+    return ok;
+}
+

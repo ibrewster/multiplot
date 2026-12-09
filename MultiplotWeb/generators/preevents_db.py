@@ -210,6 +210,8 @@ def get_preevents_upload(upload_id):
 
     headers = {
         'Cache-Control': 'private, max-age=86400',
+        'X-Preevents-Upload-Id': str(upload_id),
+        'Access-Control-Expose-Headers': 'X-Preevents-Upload-Id',
     }
     content_length = img_response.headers.get('Content-Length')
     if content_length:
