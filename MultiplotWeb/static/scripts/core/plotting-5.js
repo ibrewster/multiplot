@@ -180,7 +180,8 @@ function setLayoutDefaults(layout,showLabels){
     const themeColors=COLORS[theme];
 
     const dateFrom=$('#multiplot-dateFrom').val();
-    const dateTo=$('#multiplot-dateTo').val();
+    const dateToVal=$('#multiplot-dateTo').val();
+    const dateTo=dateToVal ? `${dateToVal} 23:59:59.999` : dateToVal;
     const range=[dateFrom,dateTo];
     const left_margin=80;
     const right_margin=50;
