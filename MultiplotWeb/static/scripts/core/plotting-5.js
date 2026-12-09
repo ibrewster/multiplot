@@ -119,7 +119,10 @@ export async function genPlot(){
 
             layout=setLayoutDefaults(layout,showXLabels)
 
-            Plotly.newPlot(plotElement,plotData,layout,config).then(()=>{resolve()});
+            Plotly.newPlot(plotElement,plotData,layout,config).then(()=>{
+                attachPlotAction(plotElement, plotType, { args });
+                resolve();
+            });
 
             plotElement.removeListener('plotly_relayout',plotRangeChanged)
             plotElement.on('plotly_relayout',plotRangeChanged);

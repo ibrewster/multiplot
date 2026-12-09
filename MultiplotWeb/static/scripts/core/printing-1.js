@@ -1,4 +1,4 @@
-import { setTheme } from "./ui-1.js";
+import { setTheme } from "./ui-2.js";
 
 let originalMode=theme;
 let currentMode=theme;

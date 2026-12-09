@@ -196,3 +196,90 @@ function downloadSVG(){
 </svg>
     `
 }
+
+export function openPopup({ title = '', loadingText = 'Loading...', onClose } = {}) {
+    const isDark = typeof theme !== 'undefined' && theme === 'dark';
+
+    const overlay = $('<div>', {
+        class: `mp-popup-overlay${isDark ? ' dark' : ''}`,
+    });
+
+    const dialog = $('<div>', { class: 'mp-popup-dialog' });
+    const header = $('<div>', { class: 'mp-popup-header' });
+    const titleEl = $('<h3>', { class: 'mp-popup-title', text: title });
+    const closeBtn = $('<button>', {
+        type: 'button',
+        class: 'mp-popup-close',
+        'aria-label': 'Close',
+        html: '&times;',
+    });
+
+    header.append(titleEl, closeBtn);
+
+    const body = $('<div>', { class: 'mp-popup-body' });
+    dialog.append(header, body);
+    overlay.append(dialog);
+
+    let closed = false;
+
+    const handleKeyDown = (event) => {
+        if (event.key === 'Escape') {
+            close();
+        }
+    };
+
+    function close() {
+        if (closed) {
+            return;
+        }
+        closed = true;
+        $(document).off('keydown', handleKeyDown);
+        overlay.remove();
+        if (typeof onClose === 'function') {
+            onClose();
+        }
+    }
+
+    function setTitle(newTitle) {
+        titleEl.text(newTitle);
+    }
+
+    function setLoading(text = 'Loading...') {
+        const loadingWrap = $('<div>', { class: 'mp-popup-loading' });
+        loadingWrap.append($('<div>', { class: 'mp-popup-spinner' }));
+        if (text) {
+            loadingWrap.append($('<div>', { class: 'mp-popup-status', text }));
+        }
+        body.empty().append(loadingWrap);
+    }
+
+    function setContent(content) {
+        body.empty().append(content);
+    }
+
+    function setError(message) {
+        const errorEl = $('<div>', { class: 'mp-popup-error', text: message });
+        body.empty().append(errorEl);
+    }
+
+    closeBtn.on('click', close);
+    overlay.on('click', (event) => {
+        if (event.target === overlay.get(0)) {
+            close();
+        }
+    });
+    $(document).on('keydown', handleKeyDown);
+
+    setLoading(loadingText);
+    $('body').append(overlay);
+
+    return {
+        setTitle,
+        setLoading,
+        setContent,
+        setError,
+        close,
+        isClosed: () => closed,
+    };
+}
+

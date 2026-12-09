@@ -4,9 +4,10 @@ import decimal
 import re
 import time
 
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 import numpy
+import requests
 from cachetools.func import ttl_cache
 from cachetools import TTLCache, cached
 from cachetools.keys import hashkey
@@ -15,7 +16,7 @@ import flask
 import pandas
 import psycopg
 
-from . import generator, utils, app
+from . import generator, utils, app, config
 
 ########## Label queries ############
 @ttl_cache(ttl = 86400) # cache for one day.
@@ -133,6 +134,151 @@ def preevents_metadata_web():
     metadata = get_preevents_metadata(meta_args)
 
     return flask.jsonify(metadata)
+
+
+PREEVENTS_BASE_URL = 'https://preeventsdb.gi.alaska.edu/'
+
+
+@app.route('/preeventsUpload/<int:upload_id>')
+def get_preevents_upload(upload_id):
+    """Fetch upload metadata from PREEVENTS by ID and proxy the image bytes."""
+    if upload_id < 0:
+        return "Invalid upload ID", 400
+
+    api_key = getattr(config, 'PREEVENTS_KEY', None)
+    if not api_key:
+        app.logger.error("PREEVENTS_KEY is not configured")
+        return "PREEVENTS upload service is not configured", 500
+
+    api_url = f"{PREEVENTS_BASE_URL}api/v1/uploads/{upload_id}"
+    try:
+        response = requests.get(
+            api_url,
+            headers={'X-API-Key': api_key},
+            timeout=10,
+            verify=True,
+        )
+    except requests.exceptions.Timeout:
+        return "PREEVENTS service timed out", 504
+    except requests.exceptions.RequestException:
+        return "Unable to contact PREEVENTS service", 502
+
+    if response.status_code == 404:
+        return "Upload not found", 404
+    if not response.ok:
+        return "PREEVENTS service returned an error", 502
+
+    try:
+        metadata = response.json()
+    except ValueError:
+        return "PREEVENTS service returned invalid upload metadata", 502
+
+    web_path = metadata.get('web_path')
+    if not web_path:
+        return "PREEVENTS service returned invalid upload metadata", 502
+
+    target_url = urljoin(PREEVENTS_BASE_URL, web_path)
+    if urlsplit(target_url)[:2] != urlsplit(PREEVENTS_BASE_URL)[:2]:  # (scheme, netloc)
+        return "PREEVENTS service returned invalid upload metadata", 502
+
+    try:
+        img_response = requests.get(
+            target_url,
+            stream=True,
+            timeout=15,
+            verify=True,
+        )
+    except requests.exceptions.Timeout:
+        return "Image server timed out", 504
+    except requests.exceptions.RequestException:
+        return "Unable to fetch image from PREEVENTS", 502
+
+    if img_response.status_code == 404:
+        img_response.close()
+        return "Image file not found", 404
+    if not img_response.ok:
+        img_response.close()
+        return "Image server returned an error", 502
+
+    def generate():
+        try:
+            for chunk in img_response.iter_content(chunk_size=65536):
+                if chunk:
+                    yield chunk
+        finally:
+            img_response.close()
+
+    headers = {
+        'Cache-Control': 'private, max-age=86400',
+    }
+    content_length = img_response.headers.get('Content-Length')
+    if content_length:
+        headers['Content-Length'] = content_length
+
+    return flask.Response(
+        flask.stream_with_context(generate()),
+        status=200,
+        content_type=img_response.headers.get('Content-Type', 'application/octet-stream'),
+        headers=headers,
+    )
+
+
+@app.route('/hotlinkImage')
+def hotlink_image():
+    """Look up the HotLINK VIIRS image upload ID for a single point and proxy the image."""
+    volcano = flask.request.args.get('volcano')
+    timestamp = flask.request.args.get('timestamp')
+    device = flask.request.args.get('device')
+    sub_feature = flask.request.args.get('subFeature')
+
+    if not timestamp or (not volcano and not sub_feature):
+        return "Missing required volcano or timestamp parameter", 400
+
+    if sub_feature and sub_feature != '__NONE__':
+        volc_id = sub_feature
+    else:
+        volc_id = utils.VOLC_IDS.get(volcano)
+        if volc_id is None:
+            return f"Unknown volcano: {volcano}", 400
+
+    sql = """
+        SELECT dv.datavalue
+        FROM datavalues dv
+        INNER JOIN datastreams ds ON ds.datastream_id = dv.datastream_id
+        INNER JOIN variables v ON v.variable_id = ds.variable_id
+        INNER JOIN devices d ON d.device_id = ds.device_id
+        WHERE ds.volcano_id = %s
+          AND v.variable_name = 'VIIRS image'
+          AND dv.timestamp = %s
+          AND dv.datavalue IS NOT NULL
+          AND dv.datavalue::text != 'NaN'
+    """
+    params = [volc_id, timestamp]
+
+    if device:
+        sql += " AND d.device_name = %s"
+        params.append(device)
+
+    sql += " LIMIT 1"
+
+    try:
+        with utils.PREEVENTSSQLCursor() as cursor:
+            cursor.execute(sql, params)
+            row = cursor.fetchone()
+    except Exception as e:
+        app.logger.error(f"Error looking up HotLINK image ID: {e}")
+        return "Error querying PREEVENTS database", 502
+
+    if row is None or row[0] is None:
+        return "No image available for this observation", 404
+
+    try:
+        upload_id = int(row[0])
+    except (TypeError, ValueError):
+        app.logger.error(f"Invalid upload ID returned for HotLINK image: {row[0]}")
+        return "Invalid image upload ID in database", 502
+
+    return get_preevents_upload(upload_id)
 
 def meta_key(meta_args, cursor = None, requested_types = ()):
     if requested_types is None:
